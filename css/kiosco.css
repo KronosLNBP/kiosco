@@ -337,3 +337,30 @@ h2 { font-size: 2.4rem; font-weight: 800; }
   box-shadow: 0 -1.6rem 1.6rem var(--fondo);
 }
 .p-cuenta { white-space: nowrap; }
+
+/* ---------- Terminal Point simulada (solo modo simulado) ---------- */
+#terminal-sim { flex: none; padding: 0 2.4rem 2.4rem; }
+.ts {
+  background: #2b2f36; color: #e8ecf1; border-radius: 2.4rem;
+  padding: 1.6rem 1.8rem 2rem; box-shadow: 0 1rem 3rem rgba(0,0,0,.25);
+  border: .3rem dashed #ffb400;
+}
+.ts-cab { display: flex; justify-content: space-between; align-items: center; font-size: 1.3rem; font-weight: 800; letter-spacing: .1rem; color: #ffb400; margin-bottom: 1.2rem; }
+.ts-cab code { font-size: 1.2rem; color: #aab3c0; font-weight: 400; letter-spacing: 0; }
+.ts-cuerpo { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; }
+.ts-pantalla {
+  background: #f5f7fa; color: var(--tinta); border-radius: 1.4rem; min-height: 18rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8rem;
+  text-align: center; font-size: 1.5rem; padding: 1.2rem;
+}
+.ts-espera { color: var(--gris-claro); }
+.ts-monto { font-size: 3.6rem; font-weight: 900; }
+.ts-ok, .ts-mal { font-size: 5rem; font-weight: 900; line-height: 1; }
+.ts-ok { color: var(--verde); }
+.ts-mal { color: #c0392b; }
+.ts-botones { display: flex; flex-direction: column; gap: .8rem; }
+.ts-botones button {
+  background: #3b414b; color: #fff; border-radius: 1rem; padding: 1.1rem 1rem;
+  font-size: 1.4rem; font-weight: 700; text-align: left;
+}
+.ts-botones button[data-sim="aprobar"] { background: var(--verde); }

@@ -19,6 +19,24 @@ Está pensada para una pantalla táctil **vertical (1080×1920)**. En una pantal
 google-chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 http://localhost:8080
 ```
 
+## Cobro con Mercado Pago Point
+
+El cobro usa la [API de Orders de Mercado Pago Point](https://www.mercadopago.com.mx/developers/es/docs/mp-point/payment-processing) (`POST /v1/orders` con `type: "point"`). Hay dos modos:
+
+| Modo | Cómo se activa | Qué hace |
+|---|---|---|
+| **Simulado** (por defecto) | `?pago=simulado` | Una terminal Point de mentira aparece en la pantalla de pago con botones para aprobar, rechazar (fondos insuficientes, banco), cancelar o dejar expirar. No necesita credenciales. |
+| **Backend** | `?pago=backend&terminal=<terminal_id>` | Manda las órdenes a nuestro servidor (`/api/point/orders`), que las reenvía a Mercado Pago con el access token. **El token nunca va en el navegador.** |
+
+Los dos modos tienen la misma interfaz (`crearOrden`, `consultarOrden`, `cancelarOrden`) y usan los estados reales de Mercado Pago: `created → at_terminal → processed / failed / canceled / expired`. El quiosco consulta la orden cada segundo hasta un estado final.
+
+```
+js/config.js                 modo de pago, terminal, vigencia de la orden
+js/mercadopago/cobro.js      flujo de cobro (independiente del modo)
+js/mercadopago/simulador.js  terminal Point simulada
+js/mercadopago/backend.js    cliente hacia nuestro servidor (modo real)
+```
+
 ## Flujo
 
 1. **Inicio**: "Toca para comenzar".
@@ -51,13 +69,15 @@ Se edita en [`js/catalogo.js`](js/catalogo.js). Precios en centavos de MXN.
 index.html        punto de entrada
 css/kiosco.css    estilos (todo en rem, escala con la pantalla)
 js/catalogo.js    servicios y precios
-js/api.js         integraciones (CRM, terminal, fichas) — hoy simuladas
+js/config.js      configuración (sucursal, modo de pago, terminal)
+js/api.js         CRM y fichas, hoy simulados
+js/mercadopago/   cobro con la terminal Point (simulado o real)
 js/app.js         pantallas y lógica del quiosco
 ```
 
 ## Pendiente
 
 - Conectar `buscarCita` al CRM.
-- Conectar `cobrarEnTerminal` a la terminal de pago (p. ej. Mercado Pago Point).
+- Servidor para el modo real: reenviar `/api/point/orders` a Mercado Pago y recibir los webhooks de la orden (Mercado Pago recomienda webhooks en lugar de consultar seguido).
 - Imprimir el ticket en la impresora térmica.
 - Ficha con consecutivo del servidor (hoy se guarda en el navegador).

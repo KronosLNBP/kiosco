@@ -1,6 +1,6 @@
 // Capa de integración con servicios externos.
-// Por ahora todo es simulado (modo demo) para poder probar la interfaz
-// sin CRM ni terminal. Cada función devuelve una Promise con la misma
+// CRM y fichas simulados por ahora. El cobro con la terminal Mercado Pago
+// Point está en js/mercadopago/. Cada función devuelve una Promise con la misma
 // forma que tendrá la integración real, para cambiarla sin tocar la UI.
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,23 +21,13 @@ export async function buscarCita(celular) {
   return CITAS_DEMO[celular] ?? null;
 }
 
-/**
- * Envía el cobro a la terminal de pago y espera el resultado.
- * Integración real pendiente (p. ej. Mercado Pago Point: crear la orden
- * en la terminal y consultar su estado).
- * @returns {Promise<{aprobado:boolean, autorizacion?:string, tarjeta?:string, motivo?:string}>}
- */
-export async function cobrarEnTerminal({ total, onEstado }) {
-  onEstado?.('esperando');
-  await espera(2500);
-  onEstado?.('procesando');
-  await espera(2000);
-  return {
-    aprobado: true,
-    autorizacion: String(Math.floor(100000 + Math.random() * 900000)),
-    tarjeta: '**** 4821',
-    total,
-  };
+let folio = Number(localStorage.getItem('kiosco.folio') || 0);
+
+/** Folio único del cobro; se usa como external_reference en Mercado Pago. */
+export function siguienteFolio(prefijo) {
+  folio += 1;
+  localStorage.setItem('kiosco.folio', String(folio));
+  return `${prefijo}-${String(folio).padStart(6, '0')}-${Date.now().toString(36)}`;
 }
 
 let consecutivo = Number(localStorage.getItem('kiosco.ficha') || 0);

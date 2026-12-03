@@ -1,8 +1,10 @@
 import { CATEGORIAS, SERVICIOS, servicioPorId, formatoMXN } from './catalogo.js';
-import { buscarCita, cobrarEnTerminal, asignarFicha } from './api.js';
+import { buscarCita, asignarFicha, siguienteFolio } from './api.js';
+import { CONFIG } from './config.js';
+import { cobrar, point, esSimulado } from './mercadopago/cobro.js';
 
-const CLINICA = 'Clínica de Rodilla';
-const SUCURSAL = 'Sucursal Centro';
+const CLINICA = CONFIG.clinica;
+const SUCURSAL = CONFIG.sucursal;
 const INACTIVIDAD_MS = 60_000; // sin toques → pregunta "¿Sigues ahí?"
 const AVISO_MS = 15_000; // tiempo para responder antes de reiniciar
 const REGRESO_FINAL_MS = 20_000; // pantalla de ficha → inicio
@@ -18,7 +20,10 @@ const estadoInicial = () => ({
   cita: undefined, // undefined = sin buscar, null = no encontrada
   buscando: false,
   factura: null, // true | false | null (sin responder)
-  pago: null, // 'esperando' | 'procesando' | 'rechazado'
+  pago: null, // 'enviando' | 'esperando' | 'procesando' | 'cancelando' | 'fallo'
+  pagoMotivo: '',
+  aviso: '', // mensaje informativo en el resumen (p. ej. pago cancelado)
+  recibo: null, // datos del pago aprobado
   ficha: null,
   hoja: null, // id de servicio con hoja de cantidad abierta
 });
@@ -58,6 +63,8 @@ const encabezado = (atras = true) => `
     <div class="hdr-marca"><span class="logo">+</span>${CLINICA} · ${SUCURSAL}</div>
     <button class="hdr-salir" data-a="reiniciar">Cancelar</button>
   </header>`;
+
+const encabezadoFijo = `<header class="hdr"><span></span><div class="hdr-marca"><span class="logo">+</span>${CLINICA} · ${SUCURSAL}</div><span></span></header>`;
 
 const ayuda = `<footer class="ayuda">¿Necesitas ayuda? Acércate a recepción</footer>`;
 
@@ -169,6 +176,7 @@ const pantallas = {
     ${encabezado()}
     <main class="cuerpo">
       <h1>Revisa tu pedido</h1>
+      ${S.aviso ? `<p class="aviso">${S.aviso}</p>` : ''}
       <div class="lista">
         ${ls
           .map(
@@ -218,26 +226,35 @@ const pantallas = {
   },
 
   pago: () => {
-    const rechazado = S.pago === 'rechazado';
-    return `
-    <header class="hdr"><span></span><div class="hdr-marca"><span class="logo">+</span>${CLINICA} · ${SUCURSAL}</div><span></span></header>
+    if (S.pago === 'fallo') {
+      return `
+    ${encabezadoFijo}
     <main class="cuerpo centro">
-      ${
-        rechazado
-          ? `<div class="emoji">⚠️</div><h1>El pago no se completó</h1>
-             <p class="lead">No se hizo ningún cargo. Puedes intentar de nuevo o pagar en recepción.</p>
-             <button class="btn pri" data-a="pagar">Intentar de nuevo</button>
-             <button class="btn" data-a="reiniciar">Salir</button>`
-          : `<h1>${S.pago === 'procesando' ? 'Procesando tu pago…' : 'Paga en la terminal'}</h1>
-             <p class="lead">${
-               S.pago === 'procesando'
-                 ? 'No retires la tarjeta.'
-                 : 'Acerca, inserta o desliza tu tarjeta en la terminal de abajo.'
-             }</p>
-             <div class="monto">${formatoMXN(total())} <small>MXN</small></div>
-             ${S.pago === 'procesando' ? '<div class="spinner"></div>' : '<div class="flecha">👇</div>'}`
-      }
+      <div class="emoji">⚠️</div><h1>El pago no se completó</h1>
+      <p class="lead">${S.pagoMotivo} No se hizo ningún cargo.</p>
+      <p class="lead">Puedes intentar con otra tarjeta o pagar en recepción.</p>
+      <button class="btn pri grande" data-a="pagar">Intentar de nuevo</button>
+      <button class="btn" data-a="resumen">Volver a mi pedido</button>
     </main>`;
+    }
+    const textos = {
+      enviando: ['Conectando con la terminal…', 'Un momento, por favor.'],
+      esperando: ['Paga en la terminal', 'Acerca, inserta o desliza tu tarjeta en la terminal de abajo.'],
+      procesando: ['Procesando tu pago…', 'No retires la tarjeta.'],
+      cancelando: ['Cancelando…', 'Estamos cancelando el cobro en la terminal.'],
+    };
+    const [tit, sub] = textos[S.pago] ?? textos.enviando;
+    const girando = S.pago !== 'esperando';
+    return `
+    ${encabezadoFijo}
+    <main class="cuerpo centro">
+      <h1>${tit}</h1>
+      <p class="lead">${sub}</p>
+      <div class="monto">${formatoMXN(total())} <small>MXN</small></div>
+      ${girando ? '<div class="spinner"></div>' : '<div class="flecha">👇</div>'}
+      ${S.pago === 'esperando' ? '<button class="btn" data-a="cancelar-pago">Cancelar pago</button>' : ''}
+    </main>
+    ${esSimulado ? '<div id="terminal-sim"></div>' : ''}`;
   },
 
   listo: () => `
@@ -247,6 +264,7 @@ const pantallas = {
       <p class="lead">Tu ficha es</p>
       <div class="ficha">${S.ficha}</div>
       <p class="lead">Toma asiento, te llamaremos.<br>Recoge tu ticket abajo.</p>
+      ${S.recibo ? `<p class="muted">Tarjeta •••• ${S.recibo.tarjeta} · Aut. ${S.recibo.autorizacion}</p>` : ''}
       <button class="btn" data-a="reiniciar">Terminar</button>
     </main>`,
 };
@@ -377,7 +395,9 @@ async function accion(a, v) {
       return set({ carrito, pantalla: carrito.length ? 'resumen' : 'catalogo' });
     }
     case 'resumen':
-      return set({ pantalla: 'resumen' });
+      return set({ pantalla: 'resumen', pago: null });
+    case 'cancelar-pago':
+      return cobroEnCurso?.abort();
     case 'factura':
       return set({ factura: v === 'si' });
     case 'pagar':
@@ -385,23 +405,102 @@ async function accion(a, v) {
   }
 }
 
+let cobroEnCurso = null;
+let ordenSim = null;
+
 async function pagar() {
-  if (!listoParaPagar()) return;
-  set({ pantalla: 'pago', pago: 'esperando' });
+  if (!listoParaPagar() || cobroEnCurso) return;
+  cobroEnCurso = new AbortController();
+  ordenSim = null;
+  set({ pantalla: 'pago', pago: 'enviando', aviso: '' });
   try {
-    const r = await cobrarEnTerminal({
+    const r = await cobrar({
       total: total(),
-      onEstado: (pago) => S.pantalla === 'pago' && set({ pago }),
+      descripcion: lineas().map((l) => `${l.cantidad}x ${l.servicio.nombre}`).join(', '),
+      folio: siguienteFolio(CONFIG.prefijoFolio),
+      signal: cobroEnCurso.signal,
+      onEstado: (pago) => S.pantalla === 'pago' && S.pago !== pago && set({ pago }),
     });
-    if (!r.aprobado) return set({ pago: 'rechazado' });
-    const tipo = lineas().some((l) => l.servicio.categoria === 'consultas') ? 'consultas' : 'tratamientos';
-    const ficha = await asignarFicha(tipo);
-    set({ pantalla: 'listo', ficha, pago: null });
-    programarRegreso();
+
+    if (r.resultado === 'aprobado') {
+      const pago = r.orden.transactions.payments[0];
+      const tipo = lineas().some((l) => l.servicio.categoria === 'consultas') ? 'consultas' : 'tratamientos';
+      const ficha = await asignarFicha(tipo);
+      set({
+        pantalla: 'listo',
+        ficha,
+        pago: null,
+        recibo: {
+          orden: r.orden.id,
+          pago: pago.id,
+          folio: r.orden.external_reference,
+          autorizacion: pago.authorization_code ?? '—',
+          tarjeta: pago.card?.last_four_digits ?? '••••',
+        },
+      });
+      programarRegreso();
+    } else if (r.resultado === 'cancelado') {
+      set({ pantalla: 'resumen', pago: null, aviso: 'Se canceló el pago. No se hizo ningún cargo.' });
+    } else if (r.resultado === 'expirado') {
+      set({ pago: 'fallo', pagoMotivo: 'Se agotó el tiempo para pagar.' });
+    } else {
+      set({ pago: 'fallo', pagoMotivo: r.motivo ?? 'El pago fue rechazado.' });
+    }
   } catch (e) {
     console.error(e);
-    set({ pago: 'rechazado' });
+    set({ pago: 'fallo', pagoMotivo: 'Ocurrió un error con la terminal.' });
+  } finally {
+    cobroEnCurso = null;
   }
+}
+
+// ---------- Terminal Point simulada ----------
+// Solo en modo simulado: un panel que hace las veces de la terminal física.
+
+function pintarTerminal() {
+  const el = document.getElementById('terminal-sim');
+  if (!el) return;
+  const o = ordenSim;
+  const pago = o?.transactions?.payments?.[0];
+  let pantalla;
+  if (!o || o.status === 'created') pantalla = `<div class="ts-espera">Esperando orden…</div>`;
+  else if (o.status === 'at_terminal' && pago.status === 'action_required') pantalla = `<div class="ts-monto">$${o.transactions.payments[0].amount}</div><div>Procesando…</div>`;
+  else if (o.status === 'at_terminal') pantalla = `<div>Total a pagar</div><div class="ts-monto">$${pago.amount}</div><div>Acerque, inserte o deslice su tarjeta</div>`;
+  else if (o.status === 'processed') pantalla = `<div class="ts-ok">✓</div><div>Aprobado</div>`;
+  else pantalla = `<div class="ts-mal">✕</div><div>${o.status === 'canceled' ? 'Cancelado' : o.status === 'expired' ? 'Expirado' : 'Rechazado'}</div>`;
+
+  const activa = o?.status === 'at_terminal' && pago.status !== 'action_required';
+  el.innerHTML = `
+    <div class="ts">
+      <div class="ts-cab"><span>Terminal Point · SIMULADA</span><code>${o ? o.status + ' / ' + pago.status_detail : '—'}</code></div>
+      <div class="ts-cuerpo">
+        <div class="ts-pantalla">${pantalla}</div>
+        <div class="ts-botones">
+          <button data-sim="aprobar" ${activa ? '' : 'disabled'}>💳 Pagar (aprobado)</button>
+          <button data-sim="rechazar" data-v="insufficient_amount" ${activa ? '' : 'disabled'}>Fondos insuficientes</button>
+          <button data-sim="rechazar" data-v="rejected_by_issuer" ${activa ? '' : 'disabled'}>Rechazada por banco</button>
+          <button data-sim="cancelar" ${activa ? '' : 'disabled'}>Cancelar en terminal</button>
+          <button data-sim="vencer" ${activa ? '' : 'disabled'}>Dejar que expire</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+if (esSimulado) {
+  point.suscribir((o) => {
+    ordenSim = o;
+    pintarTerminal();
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sim]');
+    if (!b || b.disabled) return;
+    e.stopPropagation();
+    const a = b.dataset.sim;
+    if (a === 'aprobar') point.aprobar();
+    if (a === 'rechazar') point.rechazar(b.dataset.v);
+    if (a === 'cancelar') point.cancelarEnTerminal();
+    if (a === 'vencer') point.vencer();
+  }, true);
 }
 
 // ---------- Inactividad ----------
@@ -425,7 +524,7 @@ function programarRegreso() {
 function vigilarInactividad() {
   clearTimeout(tInactivo);
   // No interrumpir el inicio ni el cobro en curso.
-  if (S.pantalla === 'inicio' || (S.pantalla === 'pago' && S.pago !== 'rechazado') || S.pantalla === 'listo') return;
+  if (S.pantalla === 'inicio' || (S.pantalla === 'pago' && S.pago !== 'fallo') || S.pantalla === 'listo') return;
   tInactivo = setTimeout(mostrarAviso, INACTIVIDAD_MS);
 }
 
@@ -463,6 +562,7 @@ function cerrarModal() {
 function render() {
   $app.dataset.pantalla = S.pantalla;
   $app.innerHTML = pantallas[S.pantalla]();
+  pintarTerminal();
   vigilarInactividad();
 }
 
