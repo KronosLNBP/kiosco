@@ -2,6 +2,8 @@
 
 Quiosco de autocobro para la clínica: el paciente elige o confirma su servicio, paga con tarjeta en la terminal y recibe su ficha.
 
+![Capturas](docs/capturas.png)
+
 ## Cómo probarlo
 
 Es una página web estática, sin dependencias ni compilación.
