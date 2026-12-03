@@ -560,8 +560,12 @@ function cerrarModal() {
 // ---------- Render y eventos ----------
 
 function render() {
+  // Conservar el scroll si seguimos en la misma pantalla (p. ej. al elegir factura).
+  const misma = $app.dataset.pantalla === S.pantalla;
+  const scrolls = misma ? [...$app.querySelectorAll('.cuerpo, .productos')].map((el) => el.scrollTop) : [];
   $app.dataset.pantalla = S.pantalla;
   $app.innerHTML = pantallas[S.pantalla]();
+  $app.querySelectorAll('.cuerpo, .productos').forEach((el, i) => (el.scrollTop = scrolls[i] ?? 0));
   pintarTerminal();
   vigilarInactividad();
 }

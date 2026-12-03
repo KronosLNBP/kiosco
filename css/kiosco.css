@@ -364,3 +364,6 @@ h2 { font-size: 2.4rem; font-weight: 800; }
   font-size: 1.4rem; font-weight: 700; text-align: left;
 }
 .ts-botones button[data-sim="aprobar"] { background: var(--verde); }
+
+/* Deshabilitado sin transparencia (el botón de pagar es sticky y no debe dejar ver lo de abajo) */
+.btn.pri:disabled { opacity: 1; background: #a9cfc1; border-color: #a9cfc1; }
