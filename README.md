@@ -41,7 +41,7 @@ Se edita en [`js/catalogo.js`](js/catalogo.js). Precios en centavos de MXN.
 | Revisión de estudios | $200 | |
 | Consulta con el Dr. Díaz | $1,000 | |
 | Plasma rico en plaquetas (PRP) | $950 | Por rodilla o zona: se pide la cantidad (1 a 4) |
-| PRP con Inapan | $850 | Sin factura (`facturable: false`) |
+| PRP con INAPAM | $850 | Con credencial INAPAM; sin factura (`facturable: false`) |
 | Radiofrecuencia | $450 | |
 | Rehabilitación | $450 | |
 

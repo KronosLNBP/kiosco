@@ -54,12 +54,12 @@ export const SERVICIOS = [
     facturable: true,
   },
   {
-    id: 'prp-inapan',
+    id: 'prp-inapam',
     categoria: 'tratamientos',
-    nombre: 'PRP con Inapan',
+    nombre: 'PRP con INAPAM',
     icono: '🩸',
     precio: 85000,
-    nota: 'Precio sin factura.',
+    nota: 'Presenta tu credencial INAPAM',
     facturable: false,
   },
   {

@@ -205,7 +205,7 @@ const pantallas = {
         </div>
         ${
           S.factura && hayNoFacturables()
-            ? `<p class="aviso">PRP con Inapan se cobra sin factura. La factura incluirá solo los demás servicios.</p>`
+            ? `<p class="aviso">PRP con INAPAM se cobra sin factura. La factura incluirá solo los demás servicios.</p>`
             : ''
         }
         ${S.factura ? `<p class="muted">Tu ticket trae un código QR para pedir tu factura.</p>` : ''}`
@@ -260,6 +260,7 @@ function tarjetaServicio(s) {
       <span class="p-nom">${s.nombre}</span>
       <span class="p-precio">${formatoMXN(s.precio)}</span>
       ${s.unidad ? `<span class="p-nota">por ${s.unidad}</span>` : ''}
+      ${s.nota ? `<span class="p-nota">${s.nota}</span>` : ''}
       ${s.facturable ? '' : `<span class="etiqueta">Sin factura</span>`}
     </button>`;
 }
